@@ -8,8 +8,6 @@ Công cụ Rust phân tích các filesystem layer của Docker/OCI Image để:
 - xuất JSON/CSV;
 - khôi phục payload cũ từ TAR layer và kiểm tra SHA-256.
 
-Repository: [tmd64/docker-oci-forensics](https://github.com/tmd64/docker-oci-forensics)
-
 ## Cấu trúc chính
 
     src/rust_analyzer/
