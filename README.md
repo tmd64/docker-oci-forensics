@@ -1,14 +1,14 @@
 # Docker OCI Forensics
 
-Công cụ Rust phân tích các filesystem layer của Docker/OCI Image để:
+A Rust command-line tool for analyzing Docker/OCI filesystem layers:
 
-- tái dựng filesystem cuối;
-- xử lý thêm, ghi đè, whiteout và opaque whiteout;
-- tìm các phiên bản file không còn hiện hành;
-- xuất JSON/CSV;
-- khôi phục payload cũ từ TAR layer và kiểm tra SHA-256.
+- reconstructing the final filesystem;
+- handling additions, overwrites, whiteouts, and opaque whiteouts;
+- finding file versions that are no longer current;
+- exporting JSON and CSV reports;
+- recovering old payloads from the original TAR layer with SHA-256 verification.
 
-## Cấu trúc chính
+## Repository layout
 
     src/rust_analyzer/
       Cargo.toml
@@ -18,73 +18,75 @@ Công cụ Rust phân tích các filesystem layer của Docker/OCI Image để:
     dataset/dataset/real/reports/report.xlsx
     docs/APIs.md
 
-## Yêu cầu
+## Requirements
 
-- Rust stable và Cargo.
-- Windows 10/11, Linux hoặc WSL2.
-- OCI Image Layout cục bộ.
-- Skopeo chỉ cần khi muốn chuyển registry/Docker archive sang OCI Layout.
+- Rust stable and Cargo.
+- Windows 10/11, Linux, or WSL2.
+- A local OCI Image Layout.
+- Skopeo is optional and is only needed to convert registry images or Docker
+  archives to OCI Layout.
 
-Cài Rust trên Linux/WSL2:
+Install Rust on Linux/WSL2:
 
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
     source "$HOME/.cargo/env"
 
-Trên Windows, cài rustup-init.exe từ trang Rust chính thức rồi mở lại
+On Windows, install rustup-init.exe from the official Rust website and restart
 PowerShell.
 
-## Build và test
+## Build and test
 
-Từ thư mục src/rust_analyzer:
+From <code>src/rust_analyzer</code>:
 
     cargo build --release
     cargo test
 
-Binary:
+The binaries are created at:
 
 - Windows: <code>target/release/oci-forensics-rust.exe</code>
 - Linux/WSL2: <code>target/release/oci-forensics-rust</code>
 
+The current test suite contains five unit tests and two CLI smoke tests.
 ## Input
 
-Tool Rust nhận trực tiếp một OCI Image Layout:
+The Rust tool accepts a local OCI Image Layout:
 
     layout/
       oci-layout
       index.json
       blobs/sha256/<digest>
 
-Sample:
+Sample input:
 
     dataset/dataset/real/samples/R002/layout
 
-Tool không tự đọc registry, Docker archive hoặc Docker Engine image. Có thể
-chuyển đổi trước bằng Skopeo:
+The tool does not directly read registry references, Docker archives, or Docker
+Engine images. Convert them first, for example with Skopeo:
 
     skopeo copy docker://docker.io/library/alpine:3.20 oci:./alpine-oci:alpine
 
-## Sử dụng
+## Usage
 
-### Phân tích trên Windows
+### Windows
 
     Set-Location 'D:\Project 1\code\src\rust_analyzer'
     .\target\release\oci-forensics-rust.exe analyze '..\..\dataset\dataset\real\samples\R002\layout' --platform linux/amd64 --json '..\..\output\analysis.json' --csv '..\..\output\analysis.csv'
 
-### Phân tích trên Linux/WSL2
+### Linux/WSL2
 
     cd '/path/to/Project 1/code/src/rust_analyzer'
     ./target/release/oci-forensics-rust analyze ../../dataset/dataset/real/samples/R002/layout --platform linux/amd64 --json ../../output/analysis.json --csv ../../output/analysis.csv
 
-Syntax:
+CLI syntax:
 
     oci-forensics-rust analyze LAYOUT [--platform PLATFORM] [--json OUT] [--csv OUT] [--quiet]
     oci-forensics-rust recover LAYOUT --platform PLATFORM --version-id ID --output OUT
 
-Platform mặc định là <code>linux/amd64</code>.
+The default platform is <code>linux/amd64</code>.
 
 ## Output
 
-JSON gồm các trường chính:
+The JSON report contains:
 
     schema_version
     status
@@ -99,14 +101,14 @@ JSON gồm các trường chính:
     final_filesystem
     warnings
 
-CSV residual gồm:
+The residual CSV contains:
 
     version_id,original_path,layer_index,tar_entry_index,content_sha256,size,retirement_reason
 
-<code>version_id</code> có dạng <code>L01:E080</code>. Lấy ID này từ
-<code>findings</code> để recover.
+The <code>version_id</code> format is <code>L01:E080</code>. Use the ID from
+<code>findings</code> when recovering a file.
 
-## Recover
+## Recovery
 
 Windows PowerShell:
 
@@ -116,21 +118,24 @@ Linux/WSL2:
 
     ./target/release/oci-forensics-rust recover ../../dataset/dataset/real/samples/R002/layout --platform linux/amd64 --version-id L01:E080 --output ../../output/recovered.bin
 
+The tool refuses to overwrite an existing output and verifies the recovered
+payload SHA-256 before completing.
 ## Benchmark
 
-Kết quả tổng hợp 150 image nằm tại:
+The consolidated 150-image report is stored at:
 
     dataset/dataset/real/reports/report.xlsx
 
-Báo cáo hiện ghi nhận Rust đúng 150/150 image theo ground truth.
+The current report records 150/150 Rust results matching ground truth.
 
-## Giới hạn
+## Limitations
 
-- Chỉ nhận OCI Image Layout cục bộ.
-- Chưa có <code>--image</code>, <code>--ref</code>, <code>--help</code> và <code>--version</code>.
-- Không ghi đè file recover đã tồn tại.
-- Layer media type ngoài TAR, gzip và zstd có thể bị từ chối.
-- Các hàm Rust hiện được tổ chức trong <code>src/main.rs</code>; binary CLI là
-  interface tích hợp chính.
+- Only local OCI Image Layout input is supported.
+- <code>--image</code>, <code>--ref</code>, <code>--help</code>, and
+  <code>--version</code> are not implemented in the current Rust CLI.
+- Existing recovery output files are never overwritten.
+- Layer media types other than TAR, gzip, or zstd may be rejected.
+- The current Rust implementation is organized in <code>src/main.rs</code>;
+  the CLI binary is the primary integration interface.
 
-Tài liệu API: [docs/APIs.md](docs/APIs.md).
+API documentation: [docs/APIs.md](docs/APIs.md).
