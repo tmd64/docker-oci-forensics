@@ -45,8 +45,6 @@ Binary:
 - Windows: <code>target/release/oci-forensics-rust.exe</code>
 - Linux/WSL2: <code>target/release/oci-forensics-rust</code>
 
-Bộ test hiện tại gồm 5 unit test và 2 CLI smoke test.
-
 ## Input
 
 Tool Rust nhận trực tiếp một OCI Image Layout:
@@ -117,8 +115,6 @@ Windows PowerShell:
 Linux/WSL2:
 
     ./target/release/oci-forensics-rust recover ../../dataset/dataset/real/samples/R002/layout --platform linux/amd64 --version-id L01:E080 --output ../../output/recovered.bin
-
-Tool không ghi đè output đã tồn tại và xác minh SHA-256 trước khi hoàn tất.
 
 ## Benchmark
 
