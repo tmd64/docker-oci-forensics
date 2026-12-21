@@ -1,83 +1,142 @@
 # Docker OCI Forensics
 
-Công cụ phân tích các layer của Docker/OCI Image để tái dựng filesystem cuối, tìm các phiên bản file đã bị ghi đè hoặc xóa, và khôi phục nội dung cũ từ TAR layer.
+Công cụ Rust phân tích các filesystem layer của Docker/OCI Image để:
+
+- tái dựng filesystem cuối;
+- xử lý thêm, ghi đè, whiteout và opaque whiteout;
+- tìm các phiên bản file không còn hiện hành;
+- xuất JSON/CSV;
+- khôi phục payload cũ từ TAR layer và kiểm tra SHA-256.
+
+Repository: [tmd64/docker-oci-forensics](https://github.com/tmd64/docker-oci-forensics)
+
+## Cấu trúc chính
+
+    src/rust_analyzer/
+      Cargo.toml
+      src/main.rs
+      tests/cli_smoke.rs
+    dataset/dataset/real/samples/
+    dataset/dataset/real/reports/report.xlsx
+    docs/APIs.md
 
 ## Yêu cầu
 
-- Python 3.11 trở lên.
-- Linux hoặc WSL Ubuntu.
-- Skopeo: cần khi đọc image từ registry, Docker archive hoặc Docker Engine.
-- Docker Engine và Docker CLI: chỉ cần khi dùng tùy chọn `--image`.
+- Rust stable và Cargo.
+- Windows 10/11, Linux hoặc WSL2.
+- OCI Image Layout cục bộ.
+- Skopeo chỉ cần khi muốn chuyển registry/Docker archive sang OCI Layout.
 
-Cài đặt trên Ubuntu/WSL:
+Cài Rust trên Linux/WSL2:
 
-```bash
-sudo apt update
-sudo apt install -y python3 python3-venv python3-pip skopeo
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+    source "$HOME/.cargo/env"
 
-cd /path/to/docker-oci-forensics
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-```
+Trên Windows, cài rustup-init.exe từ trang Rust chính thức rồi mở lại
+PowerShell.
 
-Nếu dùng `--image`, cần cài Docker và bảo đảm lệnh `docker info` chạy được.
+## Build và test
+
+Từ thư mục src/rust_analyzer:
+
+    cargo build --release
+    cargo test
+
+Binary:
+
+- Windows: <code>target/release/oci-forensics-rust.exe</code>
+- Linux/WSL2: <code>target/release/oci-forensics-rust</code>
+
+Bộ test hiện tại gồm 5 unit test và 2 CLI smoke test.
+
+## Input
+
+Tool Rust nhận trực tiếp một OCI Image Layout:
+
+    layout/
+      oci-layout
+      index.json
+      blobs/sha256/<digest>
+
+Sample:
+
+    dataset/dataset/real/samples/R002/layout
+
+Tool không tự đọc registry, Docker archive hoặc Docker Engine image. Có thể
+chuyển đổi trước bằng Skopeo:
+
+    skopeo copy docker://docker.io/library/alpine:3.20 oci:./alpine-oci:alpine
 
 ## Sử dụng
 
-### 1. Phân tích OCI Layout
+### Phân tích trên Windows
 
-```bash
-oci-analyzer analyze /path/to/oci-layout --platform linux/amd64
-```
+    Set-Location 'D:\Project 1\code\src\rust_analyzer'
+    .\target\release\oci-forensics-rust.exe analyze '..\..\dataset\dataset\real\samples\R002\layout' --platform linux/amd64 --json '..\..\output\analysis.json' --csv '..\..\output\analysis.csv'
 
-Lưu kết quả thành JSON:
+### Phân tích trên Linux/WSL2
 
-```bash
-mkdir -p output
-oci-analyzer analyze /path/to/oci-layout --platform linux/amd64 --json output/analysis.json
-```
+    cd '/path/to/Project 1/code/src/rust_analyzer'
+    ./target/release/oci-forensics-rust analyze ../../dataset/dataset/real/samples/R002/layout --platform linux/amd64 --json ../../output/analysis.json --csv ../../output/analysis.csv
 
-Kết quả gồm thông tin layer, các phiên bản file không còn hiện hành, đường dẫn, nguyên nhân và SHA-256. Mỗi phiên bản có `version_id` để phục hồi.
+Syntax:
 
-### 2. Phân tích image từ registry hoặc Docker archive
+    oci-forensics-rust analyze LAYOUT [--platform PLATFORM] [--json OUT] [--csv OUT] [--quiet]
+    oci-forensics-rust recover LAYOUT --platform PLATFORM --version-id ID --output OUT
 
-```bash
-# Image trên registry (cần Skopeo)
-oci-analyzer analyze docker://docker.io/library/alpine:3.20 --platform linux/amd64
+Platform mặc định là <code>linux/amd64</code>.
 
-# Docker archive đã lưu trên máy (cần Skopeo)
-oci-analyzer analyze image.tar --platform linux/amd64
-```
+## Output
 
-### 3. Phân tích image có sẵn trong Docker Engine
+JSON gồm các trường chính:
 
-```bash
-# Image phải có sẵn trong Docker Engine
-oci-analyzer analyze --image my-image:latest --platform linux/amd64 --json output/analysis.json
-```
+    schema_version
+    status
+    manifest_digest
+    platform
+    layers
+    tar_entries
+    tar_entries_by_layer
+    regular_versions
+    residual_count
+    findings
+    final_filesystem
+    warnings
 
-### 4. Khôi phục phiên bản file cũ
+CSV residual gồm:
 
-Lấy `version_id` từ kết quả `analyze`, ví dụ `L01:E002` (thay bằng ID thực tế):
+    version_id,original_path,layer_index,tar_entry_index,content_sha256,size,retirement_reason
 
-```bash
-oci-analyzer recover /path/to/oci-layout --platform linux/amd64 \
-  --version-id L01:E002 --output output/recovered-file
-```
+<code>version_id</code> có dạng <code>L01:E080</code>. Lấy ID này từ
+<code>findings</code> để recover.
 
-Khôi phục từ Docker Engine:
+## Recover
 
-```bash
-oci-analyzer recover --image my-image:latest --platform linux/amd64 \
-  --version-id L01:E002 --output output/recovered-file
-```
+Windows PowerShell:
 
-Mặc định công cụ không ghi đè file đã tồn tại. Thêm `--overwrite` nếu muốn ghi đè.
+    .\target\release\oci-forensics-rust.exe recover '..\..\dataset\dataset\real\samples\R002\layout' --platform linux/amd64 --version-id 'L01:E080' --output '..\..\output\recovered.bin'
 
-## Lưu ý
+Linux/WSL2:
 
-- Công cụ đọc và phân tích image, không chạy container.
-- Với OCI Layout, có thể dùng thêm `--ref` để chọn reference cụ thể.
-- Một số media type hoặc TAR entry đặc biệt chưa được hỗ trợ.
+    ./target/release/oci-forensics-rust recover ../../dataset/dataset/real/samples/R002/layout --platform linux/amd64 --version-id L01:E080 --output ../../output/recovered.bin
 
+Tool không ghi đè output đã tồn tại và xác minh SHA-256 trước khi hoàn tất.
+
+## Benchmark
+
+Kết quả tổng hợp 150 image nằm tại:
+
+    dataset/dataset/real/reports/report.xlsx
+
+Báo cáo hiện ghi nhận Rust đúng 150/150 image theo ground truth.
+
+## Giới hạn
+
+- Chỉ nhận OCI Image Layout cục bộ.
+- Chưa có <code>--image</code>, <code>--ref</code>, <code>--help</code> và <code>--version</code>.
+- Không ghi đè file recover đã tồn tại.
+- Layer media type ngoài TAR, gzip và zstd có thể bị từ chối.
+- Các hàm Rust hiện được tổ chức trong <code>src/main.rs</code>; binary CLI là
+  interface tích hợp chính.
+
+Tài liệu API: [docs/APIs.md](docs/APIs.md).
